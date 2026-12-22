@@ -118,3 +118,29 @@ Nada disso é necessário para publicar e usar agora.
   bloqueiam (403, sem API pública); KicksDB/sneakersapi.dev fecharam cadastro
   novo — sucessor é o **Packet (pckt.sh)**, free 500 créditos/mês com cadastro
   grátis, Developer US$ 39/mês. Sem chave, o teto é o catálogo aberto acima.
+
+## Catálogo GOAT/StockX via Packet (opcional)
+
+A busca pode consultar o catálogo em cache do **GOAT e do StockX** pela API do
+[Packet](https://pckt.sh) (foto padronizada, style code e menor preço de
+revenda em US$). É opcional: sem a chave, a busca continua igual (catálogo
+embutido + lojas).
+
+Para ligar na Vercel:
+
+1. Crie a conta grátis em https://pckt.sh, confirme o e-mail e crie uma
+   **API Key** no painel (seção API Keys). Plano free: 500 créditos/mês,
+   sem cartão. Cada busca em cache custa 0,3 crédito por fonte
+   (GOAT + StockX = 0,6 por busca nova; buscas repetidas usam cache de 6h
+   no servidor e não gastam crédito).
+2. Na Vercel, abra o projeto PISANTE → **Settings → Environment Variables**.
+3. Adicione a variável **`PCKT_API_KEY`** com o valor da chave, marcando
+   Production (e Preview, se quiser). **Nunca** coloque a chave no código
+   nem no GitHub — só nessa tela.
+4. Faça um novo deploy (**Deployments → ⋯ → Redeploy**) para a variável valer.
+
+A chave é usada só no servidor (`app/api/search/route.js`), nunca vai para o
+navegador. A consulta ao Packet só acontece em busca por código de estilo ou
+marca/modelo global (Nike, Jordan, adidas, Puma etc.), para economizar os
+créditos do plano free; se a API falhar ou os créditos acabarem, a busca
+segue normalmente com as outras fontes.
