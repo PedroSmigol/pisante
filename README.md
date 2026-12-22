@@ -71,3 +71,30 @@ Nada disso é necessário para publicar e usar agora.
 - O leitor de câmera usa `BarcodeDetector` (Chrome/Android e navegadores Chromium). No iPhone/Safari
   ele não existe: a tela oferece digitar o código manualmente.
 - Preços e disponibilidade vêm das lojas no momento da busca e podem mudar.
+
+## Rodada de fidelidade (22/12/2026)
+
+- Busca ampliada: 28 catálogos VTEX públicos testados (Authentic Feet, Artwalk,
+  Magic Feet, DC Shoes, Öus, Reserva, Osklen, Quiksilver, Calvin Klein, Farm,
+  New Balance, Asics, Mizuno, Olympikus, Fila, Umbro, Penalty, Kenner,
+  Democrata, Ferracini, West Coast, Santa Lolla, Capodarte, Dakota, Usaflex,
+  Piccadilly, Bottero, C&A) + Havaianas (Shopify). Marca citada na busca
+  prioriza a loja da marca + multi-marca. Busca em português com sinônimos de
+  cor/modelo ("tênis dunk branco e preto" → Dunk/Panda), código de estilo com
+  chip SKU e selo "Código exato", filtro de itens que não são calçado.
+- Layout: fonte Anton no logo/ADs, parede de ADs com ano e listras, sheets
+  deslizando, cards em cascata, shimmer + fade-in nas fotos, hover com zoom,
+  pontos animados na busca.
+- Compartilhar: por par/seção/todas, preview, mostrar/ocultar preços, imagem
+  gerada em canvas com wordmark PISANTE. (`pisante-minha-colecao.png`),
+  compartilhar imagem+texto, baixar imagem ou copiar texto.
+- Estatísticas: marca favorita, silhueta mais comum, tamanhos, gasto por ano
+  com total e média. Filtro por marca no closet, condição/data/foto própria no
+  cadastro, atualizar preços da wishlist, vincular e-mail Google em Opções.
+- Limitações vs. original do Muse: sem GOAT/StockX (403 anti-bot, sem API
+  pública sem chave) — logo sem preço em USD nem catálogo global/retros;
+  Melissa/Rider (Oracle) e Ipanema/Grendha/Cartago/Zaxy/Arezzo/Schutz/Vans/
+  Converse/Puma/Nike BR sem catálogo público acessível; leitor de etiqueta só
+  código de barras (BarcodeDetector) + digitação, sem extração por foto/IA;
+  login/coleção em localStorage (sem sincronização entre aparelhos) até
+  conectar banco (ver seção de banco acima).
