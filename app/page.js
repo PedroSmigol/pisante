@@ -1,0 +1,889 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+
+const SECTIONS = [
+  { id: "tenho", label: "Tenho" },
+  { id: "quero", label: "Quero" },
+  { id: "ja-tive", label: "Já tive" },
+];
+
+const ADS = [
+  { brand: "Air Jordan", line: "1985 · Banned", bg: "linear-gradient(150deg,#1a1a1a,#8f0f1c)" },
+  { brand: "Nike", line: "Just Do It", bg: "linear-gradient(150deg,#f4f1ea,#c9c2b2)" },
+  { brand: "adidas", line: "Run-DMC · 1986", bg: "linear-gradient(150deg,#101418,#274b73)" },
+  { brand: "Puma", line: "Clyde", bg: "linear-gradient(150deg,#0d3b2e,#1d7a5f)" },
+  { brand: "Vans", line: "Off The Wall", bg: "linear-gradient(150deg,#20242b,#4a5568)" },
+  { brand: "New Balance", line: "990 · Made in USA", bg: "linear-gradient(150deg,#3a3f47,#8a919c)" },
+  { brand: "Converse", line: "Chuck Taylor", bg: "linear-gradient(150deg,#7a1020,#c81e33)" },
+  { brand: "Reebok", line: "Pump · 1989", bg: "linear-gradient(150deg,#e8e2d4,#b8ab8d)" },
+];
+
+const brl = (v) =>
+  v == null || isNaN(v)
+    ? null
+    : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+async function sha256(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function load(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+function save(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {}
+}
+
+export default function Page() {
+  const [screen, setScreen] = useState("home"); // home | busca | closet
+  const [theme, setTheme] = useState("sistema");
+  const [user, setUser] = useState(null); // email
+  const [items, setItems] = useState([]);
+  const [sheet, setSheet] = useState(null); // {type, ...}
+  const [toast, setToast] = useState("");
+
+  // busca
+  const [mode, setMode] = useState("nome"); // nome | codigo
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState([]);
+  const [searching, setSearching] = useState(false);
+  const [searched, setSearched] = useState(false);
+  const searchTimer = useRef(null);
+
+  // closet
+  const [tab, setTab] = useState("tenho");
+  const [sort, setSort] = useState("recentes");
+  const [showStats, setShowStats] = useState(false);
+
+  const collectionKey = user ? `pisante:colecao:${user}` : "pisante:colecao:visitante";
+
+  useEffect(() => {
+    setTheme(load("pisante:tema", "sistema"));
+    setUser(load("pisante:usuario", null));
+  }, []);
+
+  useEffect(() => {
+    setItems(load(collectionKey, []));
+  }, [collectionKey]);
+
+  useEffect(() => {
+    const apply = () => {
+      const dark =
+        theme === "escuro" ||
+        (theme === "sistema" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+    };
+    apply();
+    save("pisante:tema", theme);
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+  }, [theme]);
+
+  function persist(next) {
+    setItems(next);
+    save(collectionKey, next);
+  }
+  function flash(msg) {
+    setToast(msg);
+    setTimeout(() => setToast(""), 2600);
+  }
+
+  function runSearch(q) {
+    clearTimeout(searchTimer.current);
+    if (!q || q.trim().length < 2) {
+      setResults([]);
+      setSearched(false);
+      return;
+    }
+    setSearching(true);
+    searchTimer.current = setTimeout(async () => {
+      try {
+        const r = await fetch(`/api/search?q=${encodeURIComponent(q.trim())}`);
+        const data = await r.json();
+        setResults(data.results || []);
+      } catch {
+        setResults([]);
+      } finally {
+        setSearching(false);
+        setSearched(true);
+      }
+    }, 350);
+  }
+
+  function addItem(product, section, size, price) {
+    const item = {
+      id: crypto.randomUUID(),
+      name: product.name,
+      brand: product.brand || "",
+      image: product.image || null,
+      store: product.store || "",
+      url: product.url || "",
+      sku: product.sku || "",
+      section,
+      size: size || "",
+      price: price === "" || price == null ? product.price ?? null : Number(price),
+      year: new Date().getFullYear(),
+      notes: "",
+      addedAt: Date.now(),
+    };
+    persist([item, ...items]);
+    setSheet(null);
+    setTab(section);
+    setScreen("closet");
+    flash(`Adicionado em "${SECTIONS.find((s) => s.id === section).label}"`);
+  }
+
+  function updateItem(id, patch) {
+    persist(items.map((i) => (i.id === id ? { ...i, ...patch } : i)));
+  }
+  function removeItem(id) {
+    persist(items.filter((i) => i.id !== id));
+    setSheet(null);
+    flash("Removido do closet");
+  }
+
+  async function shareText(title, lines) {
+    const text = [title, "", ...lines, "", "— PISANTE · Seu closet, sua história"].join("\n");
+    if (navigator.share) {
+      try {
+        await navigator.share({ title, text });
+        return;
+      } catch {}
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      flash("Texto copiado — cola onde quiser compartilhar");
+    } catch {
+      flash("Não consegui copiar neste navegador");
+    }
+  }
+
+  const visible = useMemo(() => {
+    const list = items.filter((i) => i.section === tab);
+    const by = {
+      recentes: (a, b) => b.addedAt - a.addedAt,
+      marca: (a, b) => (a.brand || a.name).localeCompare(b.brand || b.name),
+      "preco-desc": (a, b) => (b.price ?? -1) - (a.price ?? -1),
+      "preco-asc": (a, b) => (a.price ?? Infinity) - (b.price ?? Infinity),
+      nome: (a, b) => a.name.localeCompare(b.name),
+    };
+    return [...list].sort(by[sort] || by.recentes);
+  }, [items, tab, sort]);
+
+  const stats = useMemo(() => {
+    const count = (fn) => {
+      const m = new Map();
+      items.forEach((i) => {
+        const k = fn(i);
+        if (k) m.set(k, (m.get(k) || 0) + 1);
+      });
+      return [...m.entries()].sort((a, b) => b[1] - a[1]);
+    };
+    const brands = count((i) => i.brand || i.name.split(" ")[0]);
+    const sizes = count((i) => i.size);
+    const years = new Map();
+    items.forEach((i) => {
+      if (i.price != null && i.year) years.set(i.year, (years.get(i.year) || 0) + i.price);
+    });
+    const total = items.reduce((s, i) => s + (i.price || 0), 0);
+    return { brands, sizes, years: [...years.entries()].sort(), total };
+  }, [items]);
+
+  if (screen === "home") {
+    return (
+      <main className="hero">
+        <div className="adwall" aria-hidden>
+          {ADS.map((ad) => (
+            <div key={ad.brand} className="ad" style={{ background: ad.bg, color: "#f6f3ee" }}>
+              <b>{ad.brand}</b>
+              <span>{ad.line}</span>
+            </div>
+          ))}
+        </div>
+        <div className="hero-shade" aria-hidden />
+        <div className="hero-inner">
+          <h1 className="logo">
+            PISANTE<span className="dot">.</span>
+          </h1>
+          <p className="tagline">Seu closet, sua história</p>
+          <div className="hero-menu">
+            <button className="hero-btn primary" onClick={() => setScreen("busca")}>
+              Busca
+            </button>
+            <button className="hero-btn" onClick={() => setScreen("closet")}>
+              Meu closet
+            </button>
+          </div>
+          <p className="hero-login">
+            {user ? (
+              <>
+                Logado como <b>{user}</b> ·{" "}
+                <button
+                  onClick={() => {
+                    setUser(null);
+                    save("pisante:usuario", null);
+                  }}
+                >
+                  sair
+                </button>
+              </>
+            ) : (
+              <>
+                Já tem conta?{" "}
+                <button onClick={() => setSheet({ type: "login" })}>Entrar</button>
+                {" · "}
+                <button onClick={() => setSheet({ type: "login", novo: true })}>
+                  Criar conta
+                </button>
+              </>
+            )}
+          </p>
+        </div>
+        {sheet?.type === "login" && (
+          <LoginSheet
+            novo={sheet.novo}
+            onClose={() => setSheet(null)}
+            onDone={(email) => {
+              setUser(email);
+              save("pisante:usuario", email);
+              setSheet(null);
+              flash(`Bem-vindo, ${email}`);
+            }}
+          />
+        )}
+        {toast && <Toast msg={toast} />}
+      </main>
+    );
+  }
+
+  return (
+    <>
+      <header className="topbar">
+        <div className="topbar-in">
+          <button className="brand" onClick={() => setScreen("home")} title="Voltar ao menu inicial">
+            PISANTE<span className="dot">.</span>
+          </button>
+          <nav className="nav">
+            <button className={screen === "busca" ? "on" : ""} onClick={() => setScreen("busca")}>
+              Busca
+            </button>
+            <button className={screen === "closet" ? "on" : ""} onClick={() => setScreen("closet")}>
+              Meu closet
+            </button>
+            <button className="icon-btn" title="Opções" onClick={() => setSheet({ type: "opcoes" })}>
+              ⚙
+            </button>
+          </nav>
+        </div>
+      </header>
+
+      <main className="wrap">
+        {screen === "busca" && (
+          <>
+            <h2 className="section">Buscar pisante</h2>
+            <p className="sub">
+              Sugestões ao vivo de lojas brasileiras — tênis, sandálias e chinelos.
+            </p>
+            <div className="searchbar">
+              <input
+                value={query}
+                autoFocus
+                placeholder={
+                  mode === "nome"
+                    ? "Ex.: dunk low panda, sandália kenner, chinelo…"
+                    : "Ex.: DD1391-100 ou código da etiqueta"
+                }
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  runSearch(e.target.value);
+                }}
+              />
+              <button
+                className="icon-btn"
+                style={{ width: 52, height: "auto", borderRadius: 16, fontSize: 20 }}
+                title="Ler código de barras / etiqueta"
+                onClick={() => setSheet({ type: "scan" })}
+              >
+                📷
+              </button>
+            </div>
+            <div className="mode-row">
+              <button
+                className={`chip-btn ${mode === "nome" ? "on" : ""}`}
+                onClick={() => setMode("nome")}
+              >
+                Nome
+              </button>
+              <button
+                className={`chip-btn ${mode === "codigo" ? "on" : ""}`}
+                onClick={() => setMode("codigo")}
+              >
+                Código de estilo (SKU)
+              </button>
+              <span className="hint">
+                {searching ? "Buscando…" : "Authentic Feet · Artwalk · Magic Feet · Kenner · Democrata · Havaianas"}
+              </span>
+            </div>
+
+            {searched && !searching && results.length === 0 && (
+              <div className="empty">
+                Nada encontrado para “{query}”. Tenta outro nome, o código de estilo, ou adiciona
+                manualmente no Meu closet.
+              </div>
+            )}
+
+            <div className="grid">
+              {results.map((r, idx) => (
+                <article className="card" key={r.id} style={{ animationDelay: `${Math.min(idx, 10) * 40}ms` }}>
+                  <div className="ph">
+                    {r.image ? <img src={r.image} alt={r.name} loading="lazy" /> : <span className="noimg">👟</span>}
+                  </div>
+                  <div className="body">
+                    <div className="name">{r.name}</div>
+                    <div className="meta">
+                      {[r.brand, r.store, r.sku && `SKU ${r.sku}`].filter(Boolean).join(" · ")}
+                    </div>
+                    <div className="price">{brl(r.price) || "Preço na loja"}</div>
+                    <div className="actions">
+                      <button className="mini red" onClick={() => setSheet({ type: "add", product: r })}>
+                        + Adicionar
+                      </button>
+                      {r.url && (
+                        <a className="mini" href={r.url} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
+                          Ver na loja ↗
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </>
+        )}
+
+        {screen === "closet" && (
+          <>
+            <h2 className="section">Meu closet</h2>
+            <p className="sub">
+              {user
+                ? `Coleção de ${user}, salva neste navegador.`
+                : "Você está como visitante — crie uma conta para separar sua coleção."}
+            </p>
+            <div className="tabs">
+              {SECTIONS.map((s) => (
+                <button key={s.id} className={tab === s.id ? "on" : ""} onClick={() => setTab(s.id)}>
+                  {s.label}
+                  <span className="count">{items.filter((i) => i.section === s.id).length}</span>
+                </button>
+              ))}
+            </div>
+            <div className="toolbar">
+              <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Ordenar">
+                <option value="recentes">Mais recentes</option>
+                <option value="marca">Marca</option>
+                <option value="nome">Nome</option>
+                <option value="preco-desc">Maior preço</option>
+                <option value="preco-asc">Menor preço</option>
+              </select>
+              <button className="chip-btn" onClick={() => setSheet({ type: "manual" })}>
+                + Adicionar manual
+              </button>
+              <button className="chip-btn" onClick={() => setShowStats(!showStats)}>
+                Estatísticas
+              </button>
+              <button
+                className="chip-btn"
+                onClick={() =>
+                  shareText(
+                    `Meu closet PISANTE — ${SECTIONS.find((s) => s.id === tab).label}`,
+                    visible.map(
+                      (i) =>
+                        `• ${i.name}${i.size ? ` (tam. ${i.size})` : ""}${i.price != null ? ` — ${brl(i.price)}` : ""}`
+                    )
+                  )
+                }
+              >
+                Compartilhar seção
+              </button>
+            </div>
+
+            {showStats && (
+              <div className="stats">
+                <div className="stat">
+                  <h3>Resumo</h3>
+                  <div className="big">{items.length} pares</div>
+                  <div className="meta" style={{ color: "var(--muted)", fontSize: 13 }}>
+                    Valor somado: {brl(stats.total) || "R$ 0"}
+                  </div>
+                </div>
+                <div className="stat">
+                  <h3>Marca favorita</h3>
+                  <div className="big">{stats.brands[0]?.[0] || "—"}</div>
+                  {stats.brands.slice(0, 4).map(([k, v]) => (
+                    <div className="bar-row" key={k}>
+                      <span>{k}</span>
+                      <span className="bar"><i style={{ width: `${(v / (stats.brands[0]?.[1] || 1)) * 100}%` }} /></span>
+                      <span>{v}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="stat">
+                  <h3>Tamanhos</h3>
+                  {stats.sizes.length === 0 && <div className="hint">Sem tamanhos registrados.</div>}
+                  {stats.sizes.slice(0, 5).map(([k, v]) => (
+                    <div className="bar-row" key={k}>
+                      <span>BR {k}</span>
+                      <span className="bar"><i style={{ width: `${(v / (stats.sizes[0]?.[1] || 1)) * 100}%` }} /></span>
+                      <span>{v}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="stat">
+                  <h3>Gasto por ano</h3>
+                  {stats.years.length === 0 && <div className="hint">Sem preços registrados.</div>}
+                  {stats.years.map(([y, v]) => (
+                    <div className="bar-row" key={y}>
+                      <span>{y}</span>
+                      <span className="bar">
+                        <i style={{ width: `${(v / Math.max(...stats.years.map(([, x]) => x), 1)) * 100}%` }} />
+                      </span>
+                      <span>{brl(v)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {visible.length === 0 ? (
+              <div className="empty">
+                Nada em “{SECTIONS.find((s) => s.id === tab).label}” ainda.
+                <br />
+                <button className="mini red" style={{ marginTop: 14 }} onClick={() => setScreen("busca")}>
+                  Buscar um pisante
+                </button>
+              </div>
+            ) : (
+              <div className="grid">
+                {visible.map((i, idx) => (
+                  <article className="card" key={i.id} style={{ animationDelay: `${Math.min(idx, 10) * 40}ms` }}>
+                    <div className="ph">
+                      {i.image ? <img src={i.image} alt={i.name} loading="lazy" /> : <span className="noimg">👟</span>}
+                    </div>
+                    <div className="body">
+                      <div className="name">{i.name}</div>
+                      <div className="meta">
+                        {[i.brand, i.size && `tam. BR ${i.size}`, i.sku && `SKU ${i.sku}`, i.store]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
+                      {i.notes && <div className="meta">{i.notes}</div>}
+                      <div className="price">{brl(i.price) || ""}</div>
+                      <div className="actions">
+                        <button className="mini" onClick={() => setSheet({ type: "edit", item: i })}>
+                          Editar
+                        </button>
+                        {SECTIONS.filter((s) => s.id !== i.section).map((s) => (
+                          <button
+                            key={s.id}
+                            className="mini"
+                            onClick={() => {
+                              updateItem(i.id, { section: s.id });
+                              flash(`Movido para "${s.label}"`);
+                            }}
+                          >
+                            → {s.label}
+                          </button>
+                        ))}
+                        <button
+                          className="mini"
+                          onClick={() =>
+                            shareText(i.name, [
+                              `${i.name}${i.size ? ` · tam. BR ${i.size}` : ""}${i.price != null ? ` · ${brl(i.price)}` : ""}`,
+                            ])
+                          }
+                        >
+                          Compartilhar
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </main>
+
+      <footer className="app">
+        <b>PISANTE.</b> Seu closet, sua história
+      </footer>
+
+      {sheet?.type === "add" && (
+        <AddSheet product={sheet.product} onClose={() => setSheet(null)} onAdd={addItem} />
+      )}
+      {sheet?.type === "manual" && (
+        <AddSheet product={{ name: "", brand: "", price: null }} manual onClose={() => setSheet(null)} onAdd={addItem} />
+      )}
+      {sheet?.type === "edit" && (
+        <EditSheet
+          item={sheet.item}
+          onClose={() => setSheet(null)}
+          onSave={(patch) => {
+            updateItem(sheet.item.id, patch);
+            setSheet(null);
+            flash("Salvo");
+          }}
+          onRemove={() => removeItem(sheet.item.id)}
+        />
+      )}
+      {sheet?.type === "opcoes" && (
+        <div className="overlay" onClick={() => setSheet(null)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <button className="icon-btn close" onClick={() => setSheet(null)}>✕</button>
+            <h3>Opções</h3>
+            <div className="field">
+              <label>Tema</label>
+              <div className="seg">
+                {[
+                  ["claro", "Claro"],
+                  ["escuro", "Escuro"],
+                  ["sistema", "Sistema"],
+                ].map(([v, l]) => (
+                  <button key={v} className={theme === v ? "on" : ""} onClick={() => setTheme(v)}>
+                    {l}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="field">
+              <label>Conta</label>
+              {user ? (
+                <button
+                  className="btn ghost"
+                  onClick={() => {
+                    setUser(null);
+                    save("pisante:usuario", null);
+                    setSheet(null);
+                  }}
+                >
+                  Sair ({user})
+                </button>
+              ) : (
+                <button className="btn ghost" onClick={() => setSheet({ type: "login" })}>
+                  Entrar / criar conta
+                </button>
+              )}
+            </div>
+            <button className="btn ghost" onClick={() => { setSheet(null); setScreen("home"); }}>
+              Voltar ao menu inicial
+            </button>
+            <p className="hint" style={{ marginTop: 18, textAlign: "center" }}>
+              <b>PISANTE.</b> Seu closet, sua história
+            </p>
+          </div>
+        </div>
+      )}
+      {sheet?.type === "login" && (
+        <LoginSheet
+          novo={sheet.novo}
+          onClose={() => setSheet(null)}
+          onDone={(email) => {
+            setUser(email);
+            save("pisante:usuario", email);
+            setSheet(null);
+            flash(`Bem-vindo, ${email}`);
+          }}
+        />
+      )}
+      {sheet?.type === "scan" && (
+        <ScanSheet
+          onClose={() => setSheet(null)}
+          onCode={(code) => {
+            setSheet(null);
+            setMode("codigo");
+            setQuery(code);
+            runSearch(code);
+          }}
+        />
+      )}
+      {toast && <Toast msg={toast} />}
+    </>
+  );
+}
+
+function Toast({ msg }) {
+  return (
+    <div
+      style={{
+        position: "fixed", left: "50%", bottom: 26, transform: "translateX(-50%)", zIndex: 80,
+        background: "var(--text)", color: "var(--bg)", padding: "12px 20px", borderRadius: 999,
+        fontWeight: 700, fontSize: 14, boxShadow: "var(--shadow)", animation: "rise .3s ease both",
+        maxWidth: "92vw", textAlign: "center",
+      }}
+    >
+      {msg}
+    </div>
+  );
+}
+
+function AddSheet({ product, manual, onClose, onAdd }) {
+  const [name, setName] = useState(product.name || "");
+  const [brand, setBrand] = useState(product.brand || "");
+  const [section, setSection] = useState("tenho");
+  const [size, setSize] = useState(product.sizes?.[0] || "");
+  const [price, setPrice] = useState(product.price ?? "");
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        <button className="icon-btn close" onClick={onClose}>✕</button>
+        <h3>{manual ? "Adicionar manualmente" : "Adicionar ao closet"}</h3>
+        {manual ? (
+          <>
+            <div className="field">
+              <label>Nome</label>
+              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Nike Dunk Low Panda" />
+            </div>
+            <div className="field">
+              <label>Marca</label>
+              <input value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="Ex.: Nike" />
+            </div>
+          </>
+        ) : (
+          <p className="sub" style={{ marginTop: 6 }}>{product.name}</p>
+        )}
+        <div className="field">
+          <label>Seção</label>
+          <div className="seg">
+            {SECTIONS.map((s) => (
+              <button key={s.id} className={section === s.id ? "on" : ""} onClick={() => setSection(s.id)}>
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="row2">
+          <div className="field">
+            <label>Tamanho BR</label>
+            {product.sizes?.length ? (
+              <select value={size} onChange={(e) => setSize(e.target.value)}>
+                <option value="">—</option>
+                {product.sizes.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            ) : (
+              <input value={size} onChange={(e) => setSize(e.target.value)} placeholder="42" inputMode="decimal" />
+            )}
+          </div>
+          <div className="field">
+            <label>Preço (R$)</label>
+            <input value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0,00" inputMode="decimal" />
+          </div>
+        </div>
+        <button
+          className="btn"
+          disabled={manual && !name.trim()}
+          onClick={() =>
+            onAdd(
+              { ...product, name: name.trim() || product.name, brand: brand.trim() || product.brand },
+              section,
+              size,
+              price === "" ? "" : String(price).replace(",", ".")
+            )
+          }
+        >
+          Adicionar
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function EditSheet({ item, onClose, onSave, onRemove }) {
+  const [form, setForm] = useState({
+    name: item.name, brand: item.brand || "", size: item.size || "",
+    price: item.price ?? "", year: item.year || "", notes: item.notes || "", section: item.section,
+  });
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        <button className="icon-btn close" onClick={onClose}>✕</button>
+        <h3>Editar par</h3>
+        <div className="field"><label>Nome</label><input value={form.name} onChange={set("name")} /></div>
+        <div className="row2">
+          <div className="field"><label>Marca</label><input value={form.brand} onChange={set("brand")} /></div>
+          <div className="field"><label>Tamanho BR</label><input value={form.size} onChange={set("size")} /></div>
+        </div>
+        <div className="row2">
+          <div className="field"><label>Preço (R$)</label><input value={form.price} onChange={set("price")} inputMode="decimal" /></div>
+          <div className="field"><label>Ano</label><input value={form.year} onChange={set("year")} inputMode="numeric" /></div>
+        </div>
+        <div className="field">
+          <label>Seção</label>
+          <div className="seg">
+            {SECTIONS.map((s) => (
+              <button key={s.id} className={form.section === s.id ? "on" : ""} onClick={() => setForm({ ...form, section: s.id })}>
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="field"><label>Notas</label><textarea rows={2} value={form.notes} onChange={set("notes")} /></div>
+        <button
+          className="btn"
+          onClick={() =>
+            onSave({
+              ...form,
+              price: form.price === "" ? null : Number(String(form.price).replace(",", ".")),
+              year: form.year === "" ? null : Number(form.year),
+            })
+          }
+        >
+          Salvar
+        </button>
+        <button className="btn ghost" onClick={onRemove}>Remover do closet</button>
+      </div>
+    </div>
+  );
+}
+
+function LoginSheet({ novo, onClose, onDone }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [isNew, setIsNew] = useState(!!novo);
+
+  async function submit() {
+    const e = email.trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return setError("E-mail inválido.");
+    if (password.length < 6) return setError("A senha precisa de pelo menos 6 caracteres.");
+    const users = load("pisante:contas", {});
+    const hash = await sha256(`${e}:${password}`);
+    if (isNew) {
+      if (users[e]) return setError("Essa conta já existe — tenta entrar.");
+      users[e] = hash;
+      save("pisante:contas", users);
+      onDone(e);
+    } else {
+      if (!users[e]) return setError("Conta não encontrada neste navegador. Cria uma conta.");
+      if (users[e] !== hash) return setError("Senha incorreta.");
+      onDone(e);
+    }
+  }
+
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        <button className="icon-btn close" onClick={onClose}>✕</button>
+        <h3>{isNew ? "Criar conta" : "Entrar"}</h3>
+        <p className="sub" style={{ marginTop: 6 }}>
+          Sua coleção fica salva neste navegador, separada por conta.
+        </p>
+        <div className="field">
+          <label>E-mail</label>
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
+        </div>
+        <div className="field">
+          <label>Senha</label>
+          <input
+            type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+            autoComplete={isNew ? "new-password" : "current-password"}
+            onKeyDown={(e) => e.key === "Enter" && submit()}
+          />
+        </div>
+        {error && <p className="err">{error}</p>}
+        <button className="btn" onClick={submit}>{isNew ? "Criar conta" : "Entrar"}</button>
+        <button className="btn ghost" onClick={() => { setIsNew(!isNew); setError(""); }}>
+          {isNew ? "Já tenho conta" : "Ainda não tenho conta"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ScanSheet({ onClose, onCode }) {
+  const videoRef = useRef(null);
+  const [error, setError] = useState("");
+  const [manual, setManual] = useState("");
+
+  useEffect(() => {
+    let stream;
+    let raf;
+    let stopped = false;
+    (async () => {
+      if (!("BarcodeDetector" in window)) {
+        setError("Este navegador não lê código de barras pela câmera. Digita o código da etiqueta abaixo.");
+        return;
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play();
+        }
+        const detector = new window.BarcodeDetector();
+        const tick = async () => {
+          if (stopped) return;
+          try {
+            const codes = await detector.detect(videoRef.current);
+            if (codes?.[0]?.rawValue) {
+              onCode(codes[0].rawValue);
+              return;
+            }
+          } catch {}
+          raf = requestAnimationFrame(tick);
+        };
+        tick();
+      } catch {
+        setError("Não consegui abrir a câmera. Digita o código da etiqueta abaixo.");
+      }
+    })();
+    return () => {
+      stopped = true;
+      cancelAnimationFrame(raf);
+      stream?.getTracks().forEach((t) => t.stop());
+    };
+  }, [onCode]);
+
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        <button className="icon-btn close" onClick={onClose}>✕</button>
+        <h3>Ler etiqueta / código de barras</h3>
+        <p className="sub" style={{ marginTop: 6 }}>
+          Aponta a câmera pro código de barras da caixa.
+        </p>
+        {!error && (
+          <div className="scan-wrap">
+            <video ref={videoRef} playsInline muted />
+            <div className="scan-line" />
+          </div>
+        )}
+        {error && <p className="err">{error}</p>}
+        <div className="field">
+          <label>Ou digita o código</label>
+          <input
+            value={manual}
+            onChange={(e) => setManual(e.target.value)}
+            placeholder="Ex.: DD1391-100"
+            onKeyDown={(e) => e.key === "Enter" && manual.trim() && onCode(manual.trim())}
+          />
+        </div>
+        <button className="btn" disabled={!manual.trim()} onClick={() => onCode(manual.trim())}>
+          Buscar código
+        </button>
+      </div>
+    </div>
+  );
+}
