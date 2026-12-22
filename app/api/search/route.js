@@ -12,6 +12,11 @@
 // kaushiksuresh147) + sneakerspulse GOAT/StockX median prices (CC BY 4.0).
 // Lojas intl Shopify (USD): suggest.json público, sem SKU — style code extraído
 // do handle/foto quando aparece. Fan-out limitado + cache longo (risco 403 Shopify).
+// Packet (pckt.sh): catálogo GOAT/StockX em cache via API, SOMENTE se a env
+// PCKT_API_KEY existir no servidor (Vercel → Settings → Environment Variables).
+// Sem a variável, nada muda. Cached search = 0,3 crédito/chamada (free: 500/mês);
+// por isso só consulta p/ código de estilo ou marca/modelo global, com cache
+// em memória (TTL 6h) e falha silenciosa. Chave nunca vai pro navegador.
 import catalog from "../../lib/catalog.json";
 
 const VTEX_STORES = [
@@ -228,6 +233,65 @@ function searchCatalog(q, variants, isCode) {
   return hits.sort((a, b) => b._cat - a._cat || (a.image ? 0 : 1) - (b.image ? 0 : 1)).slice(0, 30);
 }
 
+// --- Packet (GOAT/StockX em cache) -----------------------------------------
+const packetCache = new Map(); // query normalizada -> { at, results }
+const PACKET_TTL = 6 * 60 * 60 * 1000;
+
+async function searchPacketSource(source, q) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 5000);
+  try {
+    const url = `https://api.pckt.sh/v1/catalog/${source}/search?query=${encodeURIComponent(q)}&page=1`;
+    const r = await fetch(url, {
+      headers: {
+        Authorization: `Bearer ${process.env.PCKT_API_KEY}`,
+        Accept: "application/json",
+      },
+      signal: ctrl.signal,
+      cache: "no-store",
+    });
+    if (!r.ok) return [];
+    const data = await r.json();
+    const items = Array.isArray(data?.response) ? data.response : [];
+    return items
+      .filter((p) => p && p.title && (!p.product_type || p.product_type === "sneakers"))
+      .slice(0, 15)
+      .map((p) => ({
+        id: `packet-${source}:${p.id ?? p.slug}`,
+        name: p.title,
+        brand: p.brand || "",
+        image: p.image || p.image_url || null,
+        price: null,
+        priceUsd: p.lowest_ask > 0 ? p.lowest_ask : null,
+        store: source === "goat" ? "GOAT (via Packet)" : "StockX (via Packet)",
+        url: p.link || null,
+        sku: p.sku ? String(p.sku).trim().replace(/\s+/g, "-").toUpperCase() : null,
+        sizes: [],
+        _packet: true,
+      }));
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+async function searchPacket(q) {
+  if (!process.env.PCKT_API_KEY) return [];
+  const key = norm(q);
+  const hit = packetCache.get(key);
+  if (hit && Date.now() - hit.at < PACKET_TTL) return hit.results;
+  // Sequencial: plano free do Packet limita a 1 req/s.
+  const goat = await searchPacketSource("goat", q);
+  const stockx = await searchPacketSource("stockx", q);
+  const results = [...goat, ...stockx];
+  if (results.length) {
+    if (packetCache.size > 200) packetCache.clear();
+    packetCache.set(key, { at: Date.now(), results });
+  }
+  return results;
+}
+
 function pickStores(q) {
   const n = norm(q);
   const all = [
@@ -274,6 +338,13 @@ export async function GET(request) {
   // Catálogo local embutido (retros/modelos fora das lojas).
   results.push(...searchCatalog(q, variants, isCode));
 
+  // Packet GOAT/StockX (se PCKT_API_KEY configurada): só código ou global,
+  // pra não gastar crédito free em busca de marca brasileira.
+  const usePacket = !!process.env.PCKT_API_KEY && useIntl;
+  if (usePacket) {
+    results.push(...(await searchPacket(variants[variants.length - 1] || q)));
+  }
+
   // Relevância simples: termos da busca presentes no nome/marca/SKU.
   const terms = norm(q).split(" ").filter((w) => w.length > 2 && !GENERIC.has(w));
   const variantTerms = [...new Set(variants.flatMap((v) => norm(v).split(" ")))].filter((w) => w.length > 2 && !GENERIC.has(w));
@@ -292,6 +363,7 @@ export async function GET(request) {
     if (isCode && r.sku && codeKey(r.sku) === codeKey(q)) s += 100;
     if (isCode && norm(r.name).includes(norm(q))) s += 10;
     if (r._cat) s += Math.min(r._cat, 30) / 3 - (isCode ? 0 : 9); // loja c/ preço BRL rankeia acima do catálogo
+    if (r._packet) s += 6; // foto padronizada + preço de revenda GOAT/StockX
     return s;
   };
   results = results
@@ -313,7 +385,7 @@ export async function GET(request) {
   results = [...byName.values()]
     .sort((a, b) => b._s - a._s || (a.price ?? Infinity) - (b.price ?? Infinity))
     .slice(0, 40)
-    .map(({ _s, _match, _cat, ...r }) => r);
+    .map(({ _s, _match, _cat, _packet, ...r }) => r);
 
-  return Response.json({ results, query: q, sources: [...stores.map((s) => s.name), ...(useIntl ? INTL_STORES.map((s) => s.name) : []), "Catálogo PISANTE"] });
+  return Response.json({ results, query: q, sources: [...stores.map((s) => s.name), ...(useIntl ? INTL_STORES.map((s) => s.name) : []), "Catálogo PISANTE", ...(usePacket ? ["GOAT (via Packet)", "StockX (via Packet)"] : [])] });
 }
