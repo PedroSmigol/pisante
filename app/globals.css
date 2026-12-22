@@ -225,7 +225,7 @@ body { font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-se
 .hero-btn { font-family: Anton, Impact, sans-serif; font-weight: 400; letter-spacing:.03em; font-size: 22px; text-transform: uppercase; }
 h2.section { font-family: Anton, Impact, sans-serif; font-weight:400; letter-spacing:.02em; text-transform: uppercase; font-size: 30px; }
 .card .ph { position: relative; background: linear-gradient(100deg, var(--surface2) 40%, var(--border) 50%, var(--surface2) 60%); background-size: 200% 100%; animation: shimmer 1.6s linear infinite; }
-.card .ph img { opacity: 0; transition: opacity .45s ease, transform .35s ease; }
+.card .ph img { opacity: 1; transition: opacity .45s ease, transform .35s ease; }
 .card .ph img.loaded { opacity: 1; }
 @media (hover:hover) { .card:hover .ph img { transform: scale(1.06); } }
 .sku-chip { display:inline-block; border:1px solid var(--border); background:var(--surface2); border-radius:999px; padding:2px 8px; font-size:11px; font-weight:800; letter-spacing:.04em; }
@@ -309,3 +309,8 @@ h2.section { font-family: Anton, Impact, sans-serif; font-weight:400; letter-spa
 .hero-btn { font-weight: 800; letter-spacing: .01em; font-size: 19px; text-transform: none; }
 h2.section { font-weight: 800; letter-spacing: 0; text-transform: none; font-size: 26px; }
 .ad figcaption { font-weight: 700; }
+
+/* Placeholder quando o produto não tem foto utilizável */
+.card .ph .noimg { display:flex; flex-direction:column; align-items:center; gap:6px; opacity:1; }
+.card .ph .noimg-icon { font-size:44px; opacity:.35; }
+.card .ph .noimg-brand { font-size:12px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
