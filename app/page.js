@@ -8,15 +8,16 @@ const SECTIONS = [
   { id: "ja-tive", label: "Já tive" },
 ];
 
+// Parede de propagandas icônicas da intro (imagens locais em public/ads/)
 const ADS = [
-  { brand: "Air Jordan", line: "Banned", year: "1985", bg: "linear-gradient(150deg,#1a1a1a,#8f0f1c)" },
-  { brand: "Nike", line: "Just Do It", year: "1988", bg: "linear-gradient(150deg,#f4f1ea,#c9c2b2)" },
-  { brand: "adidas", line: "Run-DMC", year: "1986", bg: "linear-gradient(150deg,#101418,#274b73)" },
-  { brand: "Puma", line: "Clyde", year: "1973", bg: "linear-gradient(150deg,#0d3b2e,#1d7a5f)" },
-  { brand: "Vans", line: "Off The Wall", year: "1966", bg: "linear-gradient(150deg,#20242b,#4a5568)" },
-  { brand: "New Balance", line: "990 · Made in USA", year: "1982", bg: "linear-gradient(150deg,#3a3f47,#8a919c)" },
-  { brand: "Converse", line: "Chuck Taylor", year: "1917", bg: "linear-gradient(150deg,#7a1020,#c81e33)" },
-  { brand: "Reebok", line: "Pump", year: "1989", bg: "linear-gradient(150deg,#e8e2d4,#b8ab8d)" },
+  { brand: "Air Jordan", line: "Has Landed", year: "1985", img: "/ads/air-jordan-1985.jpg" },
+  { brand: "Nike", line: "Just Do It", year: "1988", img: "/ads/nike-just-do-it-1988.jpg" },
+  { brand: "adidas", line: "Run-DMC", year: "1986", img: "/ads/adidas-run-dmc-1986.jpg" },
+  { brand: "Puma", line: "Clyde", year: "1973", img: "/ads/puma-clyde.jpg" },
+  { brand: "Vans", line: "Off The Wall", year: "1977", img: "/ads/vans-off-the-wall.jpg" },
+  { brand: "New Balance", line: "990", year: "1982", img: "/ads/new-balance-990.jpg" },
+  { brand: "Converse", line: "Chuck Taylor", year: "1952", img: "/ads/converse-chuck-taylor.jpg" },
+  { brand: "Reebok", line: "Pump it up", year: "1989", img: "/ads/reebok-pump-1989.jpg" },
 ];
 
 const SILHOUETTES = ["Dunk","Air Force","Air Max","Jordan","Cortez","Samba","Gazelle","Campus","Old Skool","Authentic","Chuck","990","550","530","Gel","Clyde","Suede","RS-X","Chinelo","Sandália","Sandalia"];
@@ -233,12 +234,13 @@ export default function Page() {
     return (
       <main className="hero">
         <div className="adwall" aria-hidden>
-          {ADS.map((ad) => (
-            <div key={ad.brand} className="ad" style={{ background: ad.bg, color: "#f6f3ee" }}>
-              <span className="ad-year">{ad.year}</span>
-              <span className="ad-stripes" />
-              <span><b>{ad.brand}</b><br /><span>{ad.line} · {ad.year}</span></span>
-            </div>
+          {ADS.map((ad, i) => (
+            <figure key={ad.brand} className="ad" style={{ animationDelay: `${i * 90}ms` }}>
+              <img src={ad.img} alt="" loading="eager" fetchPriority={i < 4 ? "high" : "auto"} />
+              <figcaption>
+                {ad.brand} · {ad.line} · {ad.year}
+              </figcaption>
+            </figure>
           ))}
         </div>
         <div className="hero-shade" aria-hidden />
@@ -980,6 +982,7 @@ function ShareSheet({ title, items, allItems, onClose, flash }) {
     try { await navigator.clipboard.writeText(text); flash("Texto copiado"); } catch { flash("Não consegui copiar"); }
   }
   async function makeImage() {
+    try { await document.fonts.load("110px Anton"); await document.fonts.ready; } catch {}
     const W = 1080, rowH = 150, headH = 260, footH = 130;
     const H = headH + Math.max(chosen.length, 1) * rowH + footH;
     const canvas = document.createElement("canvas");
@@ -1010,8 +1013,12 @@ function ShareSheet({ title, items, allItems, onClose, flash }) {
       ctx.fillText(meta, 220, y + 108);
       y += rowH;
     }
-    ctx.fillStyle = "#a39b90"; ctx.font = "600 34px Inter, sans-serif";
-    ctx.fillText("PISANTE. Seu closet, sua história", 60, H - 55);
+    ctx.fillStyle = "#a39b90"; ctx.font = "34px Anton, Impact, sans-serif";
+    ctx.fillText("PISANTE", 60, H - 55);
+    const fw = ctx.measureText("PISANTE").width;
+    ctx.fillStyle = "#e11d2e"; ctx.fillText(".", 60 + fw, H - 55);
+    ctx.fillStyle = "#a39b90"; ctx.font = "600 30px Inter, sans-serif";
+    ctx.fillText(" Seu closet, sua história", 60 + fw + 22, H - 55);
     return new Promise((res) => canvas.toBlob(res, "image/png"));
   }
   async function shareImage() {
