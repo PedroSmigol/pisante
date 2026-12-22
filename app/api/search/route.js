@@ -7,6 +7,12 @@
 // Ipanema/Grendha/Cartago/Zaxy/Arezzo/Schutz/Vans/Converse/Puma BR (sem API pública),
 // TheSneakerDB (fora do ar), sneakersapi.dev (401, exige chave).
 // Cada fonte degrada graciosamente: se uma cair, as outras respondem.
+// Catálogo local embutido (app/lib/catalog.json, ~21,1 mil SKUs): datasets abertos
+// CC0 (Nike/adidas global catalogue 2026, cotatenis, rimadas89 Nike/Puma,
+// kaushiksuresh147) + sneakerspulse GOAT/StockX median prices (CC BY 4.0).
+// Lojas intl Shopify (USD): suggest.json público, sem SKU — style code extraído
+// do handle/foto quando aparece. Fan-out limitado + cache longo (risco 403 Shopify).
+import catalog from "../../lib/catalog.json";
 
 const VTEX_STORES = [
   // multi-marca sneaker
@@ -40,11 +46,29 @@ const VTEX_STORES = [
   { name: "Piccadilly", host: "www.piccadilly.com.br", keys: ["piccadilly"] },
   { name: "Bottero", host: "www.bottero.net", keys: ["bottero"] },
   { name: "C&A", host: "www.cea.com.br", keys: ["c&a", "cea"] },
+  { name: "Skechers", host: "www.skechers.com.br", keys: ["skechers"] },
+  { name: "Under Armour", host: "www.underarmour.com.br", keys: ["under armour", "ua "] },
+  { name: "The North Face", host: "www.thenorthface.com.br", keys: ["north face", "tnf"] },
+  { name: "Columbia", host: "www.columbiasportswear.com.br", keys: ["columbia"] },
+  { name: "Redley", host: "www.redley.com.br", keys: ["redley"] },
+  { name: "Crocs", host: "www.crocs.com.br", keys: ["crocs"] },
 ];
 
 const SHOPIFY_STORES = [
   { name: "Havaianas", host: "www.havaianas.com.br", keys: ["havaianas", "chinelo"] },
 ];
+// Internacionais (USD) — só consultadas p/ marcas/modelos globais ou código.
+const INTL_STORES = [
+  { name: "Kith", host: "kith.com" },
+  { name: "Undefeated", host: "undefeated.com" },
+  { name: "Sneaker Politics", host: "sneakerpolitics.com" },
+  { name: "Extra Butter", host: "extrabutterny.com" },
+  { name: "Concepts", host: "cncpts.com" },
+  { name: "Shoe Palace", host: "www.shoepalace.com" },
+  { name: "A Ma Maniére", host: "www.a-ma-maniere.com" },
+  { name: "Union LA", host: "store.unionlosangeles.com" },
+];
+const INTL_TERMS = ["nike","jordan","adidas","puma","dunk","samba","gazelle","campus","suede","yeezy","air force","air max","blazer","new balance","asics","vans","converse","reebok","retro","og"];
 
 const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36";
@@ -88,14 +112,14 @@ function looksLikeCode(q) {
 }
 const codeKey = (s) => norm(s).replace(/[^a-z0-9]/g, "");
 
-async function fetchJson(url, ms = 7000) {
+async function fetchJson(url, ms = 7000, revalidate = 300) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), ms);
   try {
     const r = await fetch(url, {
       headers: { "User-Agent": UA, Accept: "application/json" },
       signal: ctrl.signal,
-      next: { revalidate: 300 },
+      next: { revalidate },
     });
     if (!r.ok) return null;
     return await r.json();
@@ -131,23 +155,77 @@ async function searchVtex(store, q) {
   });
 }
 
+const SKU_IN_TEXT = /\b([a-z]{2}\d{4}[-_]\d{3}|[a-z]{1,3}\d{4,6})\b/i;
+function guessBrand(title) {
+  const t = norm(title);
+  if (t.includes("jordan")) return "Jordan";
+  if (t.includes("nike") || t.includes("dunk") || t.includes("air force") || t.includes("air max")) return "Nike";
+  if (t.includes("adidas") || t.includes("samba") || t.includes("gazelle") || t.includes("yeezy")) return "adidas";
+  if (t.includes("puma")) return "Puma";
+  if (t.includes("new balance")) return "New Balance";
+  if (t.includes("asics")) return "Asics";
+  if (t.includes("vans")) return "Vans";
+  if (t.includes("converse")) return "Converse";
+  return "";
+}
 async function searchShopify(store, q) {
   const url = `https://${store.host}/search/suggest.json?q=${encodeURIComponent(q)}&resources[type]=product&resources[limit]=10&resources[options][unavailable_products]=last`;
-  const data = await fetchJson(url);
+  const data = await fetchJson(url, 7000, store.intl ? 3600 : 300);
   const products = data?.resources?.results?.products;
   if (!Array.isArray(products)) return [];
-  return products.map((p) => ({
-    id: `${store.host}:${p.id}`,
-    name: p.title,
-    brand: store.name,
-    image: p.image || p.featured_image?.url || null,
-    price: p.price ? parseFloat(p.price) : null,
-    priceUsd: null,
-    store: store.name,
-    url: `https://${store.host}${p.url}`,
-    sku: null,
-    sizes: [],
-  }));
+  return products.map((p) => {
+    const img = p.image || p.featured_image?.url || null;
+    const skuMatch = `${p.url || ""} ${img || ""}`.match(SKU_IN_TEXT);
+    const price = p.price ? parseFloat(p.price) : null;
+    return {
+      id: `${store.host}:${p.id}`,
+      name: p.title,
+      brand: store.intl ? guessBrand(p.title) : store.name,
+      image: img,
+      price: store.intl ? null : price,
+      priceUsd: store.intl ? price : null,
+      store: store.name,
+      url: `https://${store.host}${p.url}`,
+      sku: skuMatch ? skuMatch[1].replace("_", "-").toUpperCase() : null,
+      sizes: [],
+    };
+  });
+}
+
+// Catálogo local: busca por nome/marca/SKU nos ~21,1 mil itens embutidos.
+function searchCatalog(q, variants, isCode) {
+  const terms = [...new Set(variants.flatMap((v) => norm(v).split(" ")))].filter((w) => w.length > 1 && !GENERIC.has(w));
+  const qk = codeKey(q);
+  const hits = [];
+  for (const item of catalog) {
+    const hay = norm(`${item.n} ${item.b}`);
+    let score = 0;
+    if (isCode) {
+      if (codeKey(item.s) === qk) score = 100;
+      else if (codeKey(item.s).startsWith(qk) && qk.length >= 5) score = 40;
+      else continue;
+    } else {
+      if (!terms.length) continue;
+      const matched = terms.filter((t) => hay.includes(t) || hay.includes(SYNONYMS[t] || "\0"));
+      if (!matched.length) continue;
+      score = matched.length * 10 + (matched.length === terms.length ? 15 : 0);
+      if (hay.startsWith(terms[0])) score += 5;
+    }
+    hits.push({
+      id: `catalogo:${item.s}`,
+      name: item.n,
+      brand: item.b === "Sneaker" ? "" : item.b,
+      image: item.i || null,
+      price: null,
+      priceUsd: item.u ?? null,
+      store: "Catálogo PISANTE",
+      url: null,
+      sku: item.s,
+      sizes: [],
+      _cat: score,
+    });
+  }
+  return hits.sort((a, b) => b._cat - a._cat || (a.image ? 0 : 1) - (b.image ? 0 : 1)).slice(0, 30);
 }
 
 function pickStores(q) {
@@ -183,6 +261,19 @@ export async function GET(request) {
   const settled = await Promise.allSettled(jobs);
   let results = settled.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
 
+  // Internacionais: 1 variante, em lotes de 4 (evita rajada na Shopify).
+  const nq = norm(q);
+  const useIntl = isCode || INTL_TERMS.some((t) => nq.includes(t));
+  if (useIntl) {
+    for (let i = 0; i < INTL_STORES.length; i += 4) {
+      const batch = INTL_STORES.slice(i, i + 4).map((st) => searchShopify({ ...st, intl: true }, variants[0]));
+      const done = await Promise.allSettled(batch);
+      results.push(...done.flatMap((r) => (r.status === "fulfilled" ? r.value : [])));
+    }
+  }
+  // Catálogo local embutido (retros/modelos fora das lojas).
+  results.push(...searchCatalog(q, variants, isCode));
+
   // Relevância simples: termos da busca presentes no nome/marca/SKU.
   const terms = norm(q).split(" ").filter((w) => w.length > 2 && !GENERIC.has(w));
   const variantTerms = [...new Set(variants.flatMap((v) => norm(v).split(" ")))].filter((w) => w.length > 2 && !GENERIC.has(w));
@@ -200,6 +291,7 @@ export async function GET(request) {
     if (FOOTWEAR.some((w) => hay.includes(norm(w)))) s += 2;
     if (isCode && r.sku && codeKey(r.sku) === codeKey(q)) s += 100;
     if (isCode && norm(r.name).includes(norm(q))) s += 10;
+    if (r._cat) s += Math.min(r._cat, 30) / 3 - (isCode ? 0 : 9); // loja c/ preço BRL rankeia acima do catálogo
     return s;
   };
   results = results
@@ -212,7 +304,7 @@ export async function GET(request) {
     const key = norm(r.name);
     const prev = byName.get(key);
     if (!prev || r._s > prev._s || (r.price != null && (prev.price == null || r.price < prev.price))) {
-      byName.set(key, { ...r, exact: r.exact || prev?.exact || false });
+      byName.set(key, { ...r, exact: r.exact || prev?.exact || false, image: r.image || prev?.image || null, priceUsd: r.priceUsd ?? prev?.priceUsd ?? null, sku: r.sku || prev?.sku || null });
     } else if (r.exact && !prev.exact) {
       prev.exact = true;
       prev.sku = r.sku;
@@ -221,7 +313,7 @@ export async function GET(request) {
   results = [...byName.values()]
     .sort((a, b) => b._s - a._s || (a.price ?? Infinity) - (b.price ?? Infinity))
     .slice(0, 40)
-    .map(({ _s, _match, ...r }) => r);
+    .map(({ _s, _match, _cat, ...r }) => r);
 
-  return Response.json({ results, query: q, sources: stores.map((s) => s.name) });
+  return Response.json({ results, query: q, sources: [...stores.map((s) => s.name), ...(useIntl ? INTL_STORES.map((s) => s.name) : []), "Catálogo PISANTE"] });
 }
