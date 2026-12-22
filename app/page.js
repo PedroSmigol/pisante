@@ -9,15 +9,21 @@ const SECTIONS = [
 ];
 
 const ADS = [
-  { brand: "Air Jordan", line: "1985 · Banned", bg: "linear-gradient(150deg,#1a1a1a,#8f0f1c)" },
-  { brand: "Nike", line: "Just Do It", bg: "linear-gradient(150deg,#f4f1ea,#c9c2b2)" },
-  { brand: "adidas", line: "Run-DMC · 1986", bg: "linear-gradient(150deg,#101418,#274b73)" },
-  { brand: "Puma", line: "Clyde", bg: "linear-gradient(150deg,#0d3b2e,#1d7a5f)" },
-  { brand: "Vans", line: "Off The Wall", bg: "linear-gradient(150deg,#20242b,#4a5568)" },
-  { brand: "New Balance", line: "990 · Made in USA", bg: "linear-gradient(150deg,#3a3f47,#8a919c)" },
-  { brand: "Converse", line: "Chuck Taylor", bg: "linear-gradient(150deg,#7a1020,#c81e33)" },
-  { brand: "Reebok", line: "Pump · 1989", bg: "linear-gradient(150deg,#e8e2d4,#b8ab8d)" },
+  { brand: "Air Jordan", line: "Banned", year: "1985", bg: "linear-gradient(150deg,#1a1a1a,#8f0f1c)" },
+  { brand: "Nike", line: "Just Do It", year: "1988", bg: "linear-gradient(150deg,#f4f1ea,#c9c2b2)" },
+  { brand: "adidas", line: "Run-DMC", year: "1986", bg: "linear-gradient(150deg,#101418,#274b73)" },
+  { brand: "Puma", line: "Clyde", year: "1973", bg: "linear-gradient(150deg,#0d3b2e,#1d7a5f)" },
+  { brand: "Vans", line: "Off The Wall", year: "1966", bg: "linear-gradient(150deg,#20242b,#4a5568)" },
+  { brand: "New Balance", line: "990 · Made in USA", year: "1982", bg: "linear-gradient(150deg,#3a3f47,#8a919c)" },
+  { brand: "Converse", line: "Chuck Taylor", year: "1917", bg: "linear-gradient(150deg,#7a1020,#c81e33)" },
+  { brand: "Reebok", line: "Pump", year: "1989", bg: "linear-gradient(150deg,#e8e2d4,#b8ab8d)" },
 ];
+
+const SILHOUETTES = ["Dunk","Air Force","Air Max","Jordan","Cortez","Samba","Gazelle","Campus","Old Skool","Authentic","Chuck","990","550","530","Gel","Clyde","Suede","RS-X","Chinelo","Sandália","Sandalia"];
+function silhouetteOf(name="") {
+  const n = name.toLowerCase();
+  return SILHOUETTES.find((x) => n.includes(x.toLowerCase())) || null;
+}
 
 const brl = (v) =>
   v == null || isNaN(v)
@@ -62,6 +68,7 @@ export default function Page() {
   // closet
   const [tab, setTab] = useState("tenho");
   const [sort, setSort] = useState("recentes");
+  const [brandFilter, setBrandFilter] = useState("");
   const [showStats, setShowStats] = useState(false);
 
   const collectionKey = user ? `pisante:colecao:${user}` : "pisante:colecao:visitante";
@@ -120,20 +127,22 @@ export default function Page() {
     }, 350);
   }
 
-  function addItem(product, section, size, price) {
+  function addItem(product, section, size, price, extra = {}) {
     const item = {
       id: crypto.randomUUID(),
       name: product.name,
       brand: product.brand || "",
-      image: product.image || null,
+      image: extra.image || product.image || null,
       store: product.store || "",
       url: product.url || "",
       sku: product.sku || "",
       section,
       size: size || "",
       price: price === "" || price == null ? product.price ?? null : Number(price),
-      year: new Date().getFullYear(),
-      notes: "",
+      year: extra.year || new Date().getFullYear(),
+      date: extra.date || "",
+      condition: extra.condition || "",
+      notes: extra.notes || "",
       addedAt: Date.now(),
     };
     persist([item, ...items]);
@@ -168,8 +177,25 @@ export default function Page() {
     }
   }
 
+  async function refreshWishlist() {
+    flash("Atualizando preços da wishlist…");
+    let changed = 0;
+    const next = [...items];
+    for (const i of next.filter((x) => x.section === "quero")) {
+      try {
+        const q = i.sku || i.name;
+        const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+        const data = await r.json();
+        const hit = (data.results || []).find((x) => x.price != null);
+        if (hit && hit.price !== i.price) { i.price = hit.price; changed++; }
+      } catch {}
+    }
+    persist(next);
+    flash(changed ? `${changed} preço(s) atualizado(s)` : "Preços já estavam atualizados");
+  }
+
   const visible = useMemo(() => {
-    const list = items.filter((i) => i.section === tab);
+    const list = items.filter((i) => i.section === tab && (!brandFilter || (i.brand || "") === brandFilter));
     const by = {
       recentes: (a, b) => b.addedAt - a.addedAt,
       marca: (a, b) => (a.brand || a.name).localeCompare(b.brand || b.name),
@@ -178,7 +204,7 @@ export default function Page() {
       nome: (a, b) => a.name.localeCompare(b.name),
     };
     return [...list].sort(by[sort] || by.recentes);
-  }, [items, tab, sort]);
+  }, [items, tab, sort, brandFilter]);
 
   const stats = useMemo(() => {
     const count = (fn) => {
@@ -190,13 +216,17 @@ export default function Page() {
       return [...m.entries()].sort((a, b) => b[1] - a[1]);
     };
     const brands = count((i) => i.brand || i.name.split(" ")[0]);
+    const silhouettes = count((i) => silhouetteOf(i.name));
     const sizes = count((i) => i.size);
     const years = new Map();
     items.forEach((i) => {
-      if (i.price != null && i.year) years.set(i.year, (years.get(i.year) || 0) + i.price);
+      if (i.price != null && i.year) {
+        const y = years.get(i.year) || { total: 0, n: 0 };
+        y.total += i.price; y.n += 1; years.set(i.year, y);
+      }
     });
     const total = items.reduce((s, i) => s + (i.price || 0), 0);
-    return { brands, sizes, years: [...years.entries()].sort(), total };
+    return { brands, silhouettes, sizes, years: [...years.entries()].sort(), total };
   }, [items]);
 
   if (screen === "home") {
@@ -205,8 +235,9 @@ export default function Page() {
         <div className="adwall" aria-hidden>
           {ADS.map((ad) => (
             <div key={ad.brand} className="ad" style={{ background: ad.bg, color: "#f6f3ee" }}>
-              <b>{ad.brand}</b>
-              <span>{ad.line}</span>
+              <span className="ad-year">{ad.year}</span>
+              <span className="ad-stripes" />
+              <span><b>{ad.brand}</b><br /><span>{ad.line} · {ad.year}</span></span>
             </div>
           ))}
         </div>
@@ -331,7 +362,7 @@ export default function Page() {
                 Código de estilo (SKU)
               </button>
               <span className="hint">
-                {searching ? "Buscando…" : "Authentic Feet · Artwalk · Magic Feet · Kenner · Democrata · Havaianas"}
+                {searching ? <span className="dots">Buscando</span> : "Lojas BR + marcas brasileiras · busca em português ou por código"}
               </span>
             </div>
 
@@ -346,14 +377,16 @@ export default function Page() {
               {results.map((r, idx) => (
                 <article className="card" key={r.id} style={{ animationDelay: `${Math.min(idx, 10) * 40}ms` }}>
                   <div className="ph">
-                    {r.image ? <img src={r.image} alt={r.name} loading="lazy" /> : <span className="noimg">👟</span>}
+                    {r.image ? <img src={r.image} alt={r.name} loading="lazy" onLoad={(e)=>e.currentTarget.classList.add("loaded")} /> : <span className="noimg">👟</span>}
                   </div>
                   <div className="body">
                     <div className="name">{r.name}</div>
                     <div className="meta">
-                      {[r.brand, r.store, r.sku && `SKU ${r.sku}`].filter(Boolean).join(" · ")}
+                      {[r.brand, r.store].filter(Boolean).join(" · ")}{" "}
+                      {r.sku && <span className="sku-chip">SKU {r.sku}</span>}{" "}
+                      {r.exact && <span className="exact-badge">Código exato</span>}
                     </div>
-                    <div className="price">{brl(r.price) || "Preço na loja"}</div>
+                    <div className="price">{brl(r.price) || "Preço na loja"}{r.priceUsd != null && <span className="price-usd">US$ {r.priceUsd}</span>}</div>
                     <div className="actions">
                       <button className="mini red" onClick={() => setSheet({ type: "add", product: r })}>
                         + Adicionar
@@ -395,25 +428,23 @@ export default function Page() {
                 <option value="preco-desc">Maior preço</option>
                 <option value="preco-asc">Menor preço</option>
               </select>
+              <select value={brandFilter} onChange={(e) => setBrandFilter(e.target.value)} aria-label="Filtrar por marca">
+                <option value="">Todas as marcas</option>
+                {[...new Set(items.map((i) => i.brand).filter(Boolean))].sort().map((b) => (
+                  <option key={b} value={b}>{b}</option>
+                ))}
+              </select>
               <button className="chip-btn" onClick={() => setSheet({ type: "manual" })}>
                 + Adicionar manual
               </button>
+              {tab === "quero" && visible.length > 0 && (
+                <button className="chip-btn" onClick={refreshWishlist}>Atualizar preços</button>
+              )}
               <button className="chip-btn" onClick={() => setShowStats(!showStats)}>
                 Estatísticas
               </button>
-              <button
-                className="chip-btn"
-                onClick={() =>
-                  shareText(
-                    `Meu closet PISANTE — ${SECTIONS.find((s) => s.id === tab).label}`,
-                    visible.map(
-                      (i) =>
-                        `• ${i.name}${i.size ? ` (tam. ${i.size})` : ""}${i.price != null ? ` — ${brl(i.price)}` : ""}`
-                    )
-                  )
-                }
-              >
-                Compartilhar seção
+              <button className="chip-btn" onClick={() => setSheet({ type: "share", items: visible, title: SECTIONS.find((s) => s.id === tab).label })}>
+                Compartilhar
               </button>
             </div>
 
@@ -438,6 +469,17 @@ export default function Page() {
                   ))}
                 </div>
                 <div className="stat">
+                  <h3>Silhueta mais comum</h3>
+                  <div className="big">{stats.silhouettes[0]?.[0] || "—"}</div>
+                  {stats.silhouettes.slice(0, 4).map(([k, v]) => (
+                    <div className="bar-row" key={k}>
+                      <span>{k}</span>
+                      <span className="bar"><i style={{ width: `${(v / (stats.silhouettes[0]?.[1] || 1)) * 100}%` }} /></span>
+                      <span>{v}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="stat">
                   <h3>Tamanhos</h3>
                   {stats.sizes.length === 0 && <div className="hint">Sem tamanhos registrados.</div>}
                   {stats.sizes.slice(0, 5).map(([k, v]) => (
@@ -452,12 +494,12 @@ export default function Page() {
                   <h3>Gasto por ano</h3>
                   {stats.years.length === 0 && <div className="hint">Sem preços registrados.</div>}
                   {stats.years.map(([y, v]) => (
-                    <div className="bar-row" key={y}>
+                    <div className="bar-row" key={y} style={{ gridTemplateColumns: "52px 1fr auto" }}>
                       <span>{y}</span>
                       <span className="bar">
-                        <i style={{ width: `${(v / Math.max(...stats.years.map(([, x]) => x), 1)) * 100}%` }} />
+                        <i style={{ width: `${(v.total / Math.max(...stats.years.map(([, x]) => x.total), 1)) * 100}%` }} />
                       </span>
-                      <span>{brl(v)}</span>
+                      <span>{brl(v.total)} · média {brl(v.total / v.n)}</span>
                     </div>
                   ))}
                 </div>
@@ -477,12 +519,12 @@ export default function Page() {
                 {visible.map((i, idx) => (
                   <article className="card" key={i.id} style={{ animationDelay: `${Math.min(idx, 10) * 40}ms` }}>
                     <div className="ph">
-                      {i.image ? <img src={i.image} alt={i.name} loading="lazy" /> : <span className="noimg">👟</span>}
+                      {i.image ? <img src={i.image} alt={i.name} loading="lazy" onLoad={(e)=>e.currentTarget.classList.add("loaded")} /> : <span className="noimg">👟</span>}
                     </div>
                     <div className="body">
                       <div className="name">{i.name}</div>
                       <div className="meta">
-                        {[i.brand, i.size && `tam. BR ${i.size}`, i.sku && `SKU ${i.sku}`, i.store]
+                        {[i.brand, i.size && `tam. BR ${i.size}`, i.condition, i.sku && `SKU ${i.sku}`, i.store]
                           .filter(Boolean)
                           .join(" · ")}
                       </div>
@@ -504,14 +546,7 @@ export default function Page() {
                             → {s.label}
                           </button>
                         ))}
-                        <button
-                          className="mini"
-                          onClick={() =>
-                            shareText(i.name, [
-                              `${i.name}${i.size ? ` · tam. BR ${i.size}` : ""}${i.price != null ? ` · ${brl(i.price)}` : ""}`,
-                            ])
-                          }
-                        >
+                        <button className="mini" onClick={() => setSheet({ type: "share", items: [i], title: i.name })}>
                           Compartilhar
                         </button>
                       </div>
@@ -584,6 +619,7 @@ export default function Page() {
                 </button>
               )}
             </div>
+            <GoogleLink user={user} flash={flash} />
             <button className="btn ghost" onClick={() => { setSheet(null); setScreen("home"); }}>
               Voltar ao menu inicial
             </button>
@@ -604,6 +640,9 @@ export default function Page() {
             flash(`Bem-vindo, ${email}`);
           }}
         />
+      )}
+      {sheet?.type === "share" && (
+        <ShareSheet title={sheet.title} items={sheet.items} allItems={items} onClose={() => setSheet(null)} flash={flash} />
       )}
       {sheet?.type === "scan" && (
         <ScanSheet
@@ -642,6 +681,9 @@ function AddSheet({ product, manual, onClose, onAdd }) {
   const [section, setSection] = useState("tenho");
   const [size, setSize] = useState(product.sizes?.[0] || "");
   const [price, setPrice] = useState(product.price ?? "");
+  const [condition, setCondition] = useState("");
+  const [date, setDate] = useState("");
+  const [photo, setPhoto] = useState(null);
   return (
     <div className="overlay" onClick={onClose}>
       <div className="sheet" onClick={(e) => e.stopPropagation()}>
@@ -690,6 +732,28 @@ function AddSheet({ product, manual, onClose, onAdd }) {
             <input value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0,00" inputMode="decimal" />
           </div>
         </div>
+        <div className="row2">
+          <div className="field">
+            <label>Condição</label>
+            <select value={condition} onChange={(e) => setCondition(e.target.value)}>
+              <option value="">—</option><option>Novo</option><option>Seminovo</option><option>Usado</option><option>Deadstock</option>
+            </select>
+          </div>
+          <div className="field">
+            <label>Data</label>
+            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          </div>
+        </div>
+        {manual && (
+          <div className="field">
+            <label>Foto própria</label>
+            <input type="file" accept="image/*" onChange={(e) => {
+              const f = e.target.files?.[0]; if (!f) return;
+              const rd = new FileReader(); rd.onload = () => setPhoto(rd.result); rd.readAsDataURL(f);
+            }} />
+            {photo && <img src={photo} alt="" style={{ width: 90, height: 90, objectFit: "contain", background: "#fff", borderRadius: 12, marginTop: 8 }} />}
+          </div>
+        )}
         <button
           className="btn"
           disabled={manual && !name.trim()}
@@ -698,7 +762,8 @@ function AddSheet({ product, manual, onClose, onAdd }) {
               { ...product, name: name.trim() || product.name, brand: brand.trim() || product.brand },
               section,
               size,
-              price === "" ? "" : String(price).replace(",", ".")
+              price === "" ? "" : String(price).replace(",", "."),
+              { condition, date, year: date ? Number(date.slice(0, 4)) : undefined, image: photo || undefined }
             )
           }
         >
@@ -713,6 +778,7 @@ function EditSheet({ item, onClose, onSave, onRemove }) {
   const [form, setForm] = useState({
     name: item.name, brand: item.brand || "", size: item.size || "",
     price: item.price ?? "", year: item.year || "", notes: item.notes || "", section: item.section,
+    condition: item.condition || "", date: item.date || "",
   });
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   return (
@@ -738,6 +804,15 @@ function EditSheet({ item, onClose, onSave, onRemove }) {
               </button>
             ))}
           </div>
+        </div>
+        <div className="row2">
+          <div className="field">
+            <label>Condição</label>
+            <select value={form.condition} onChange={set("condition")}>
+              <option value="">—</option><option>Novo</option><option>Seminovo</option><option>Usado</option><option>Deadstock</option>
+            </select>
+          </div>
+          <div className="field"><label>Data</label><input type="date" value={form.date} onChange={set("date")} /></div>
         </div>
         <div className="field"><label>Notas</label><textarea rows={2} value={form.notes} onChange={set("notes")} /></div>
         <button
@@ -884,6 +959,138 @@ function ScanSheet({ onClose, onCode }) {
           Buscar código
         </button>
       </div>
+    </div>
+  );
+}
+
+function ShareSheet({ title, items, allItems, onClose, flash }) {
+  const [scope, setScope] = useState(items.length === 1 ? "item" : "secao");
+  const [showPrices, setShowPrices] = useState(true);
+  const chosen = scope === "todas" ? allItems : items;
+  const heading = scope === "todas" ? "Minha coleção" : scope === "item" ? items[0]?.name : `Meu closet — ${title}`;
+
+  function textLines() {
+    return chosen.map((i) =>
+      `• ${i.name}${i.size ? ` (tam. BR ${i.size})` : ""}${showPrices && i.price != null ? ` — ${brl(i.price)}` : ""}`
+    );
+  }
+  async function shareTextOnly() {
+    const text = [`PISANTE — ${heading}`, "", ...textLines(), "", "— PISANTE · Seu closet, sua história"].join("\n");
+    if (navigator.share) { try { await navigator.share({ title: heading, text }); return; } catch {} }
+    try { await navigator.clipboard.writeText(text); flash("Texto copiado"); } catch { flash("Não consegui copiar"); }
+  }
+  async function makeImage() {
+    const W = 1080, rowH = 150, headH = 260, footH = 130;
+    const H = headH + Math.max(chosen.length, 1) * rowH + footH;
+    const canvas = document.createElement("canvas");
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#141210"; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#f6f3ee"; ctx.font = "110px Anton, Impact, sans-serif";
+    ctx.fillText("PISANTE", 60, 140);
+    const w = ctx.measureText("PISANTE").width;
+    ctx.fillStyle = "#e11d2e"; ctx.fillText(".", 60 + w, 140);
+    ctx.fillStyle = "#d8d2c8"; ctx.font = "600 40px Inter, sans-serif";
+    ctx.fillText(heading || "", 60, 210);
+    let y = headH;
+    for (const i of chosen) {
+      ctx.fillStyle = "#221f1c"; ctx.beginPath(); ctx.roundRect(50, y, W - 100, rowH - 18, 24); ctx.fill();
+      if (i.image) {
+        try {
+          const img = await new Promise((res, rej) => { const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => res(im); im.onerror = rej; im.src = i.image; });
+          ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.roundRect(70, y + 16, 120, 100, 16); ctx.fill();
+          ctx.drawImage(img, 74, y + 20, 112, 92);
+        } catch {}
+      }
+      ctx.fillStyle = "#f6f3ee"; ctx.font = "700 36px Inter, sans-serif";
+      const name = i.name.length > 42 ? i.name.slice(0, 42) + "…" : i.name;
+      ctx.fillText(name, 220, y + 62);
+      ctx.fillStyle = "#a39b90"; ctx.font = "400 32px Inter, sans-serif";
+      const meta = [i.brand, i.size && `tam. BR ${i.size}`, showPrices && i.price != null && brl(i.price)].filter(Boolean).join(" · ");
+      ctx.fillText(meta, 220, y + 108);
+      y += rowH;
+    }
+    ctx.fillStyle = "#a39b90"; ctx.font = "600 34px Inter, sans-serif";
+    ctx.fillText("PISANTE. Seu closet, sua história", 60, H - 55);
+    return new Promise((res) => canvas.toBlob(res, "image/png"));
+  }
+  async function shareImage() {
+    const blob = await makeImage();
+    if (!blob) return flash("Não consegui gerar a imagem");
+    const file = new File([blob], "pisante-minha-colecao.png", { type: "image/png" });
+    const text = [`PISANTE — ${heading}`, "", ...textLines()].join("\n");
+    if (navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ title: heading, text, files: [file] }); return; } catch {}
+    }
+    download(blob);
+  }
+  function download(blob) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "pisante-minha-colecao.png";
+    a.click();
+    URL.revokeObjectURL(a.href);
+    flash("Imagem baixada: pisante-minha-colecao.png");
+  }
+  async function downloadImage() { const b = await makeImage(); if (b) download(b); }
+
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        <button className="icon-btn close" onClick={onClose}>✕</button>
+        <h3>Compartilhar</h3>
+        <div className="field">
+          <label>O que compartilhar</label>
+          <div className="seg">
+            {items.length === 1 && <button className={scope === "item" ? "on" : ""} onClick={() => setScope("item")}>Este par</button>}
+            {items.length !== 1 && <button className={scope === "secao" ? "on" : ""} onClick={() => setScope("secao")}>Seção</button>}
+            <button className={scope === "todas" ? "on" : ""} onClick={() => setScope("todas")}>Todas</button>
+          </div>
+        </div>
+        <div className="toggle-row">
+          <span>Mostrar preços</span>
+          <button className={`switch ${showPrices ? "on" : ""}`} onClick={() => setShowPrices(!showPrices)} aria-label="Mostrar preços"><i /></button>
+        </div>
+        <div className="share-preview">
+          <div className="share-wordmark" style={{ fontSize: 30 }}>PISANTE<span style={{ color: "var(--accent)" }}>.</span></div>
+          <div className="hint" style={{ marginBottom: 8 }}>{heading}</div>
+          {chosen.length === 0 && <div className="hint">Nada aqui ainda.</div>}
+          {chosen.map((i) => (
+            <div className="share-row" key={i.id}>
+              {i.image ? <img className="thumb" src={i.image} alt="" /> : <span style={{ fontSize: 30 }}>👟</span>}
+              <span style={{ flex: 1 }}>{i.name}{i.size ? ` · BR ${i.size}` : ""}</span>
+              {showPrices && i.price != null && <b>{brl(i.price)}</b>}
+            </div>
+          ))}
+        </div>
+        <button className="btn" onClick={shareImage}>Compartilhar imagem + texto</button>
+        <button className="btn ghost" onClick={downloadImage}>Baixar imagem</button>
+        <button className="btn ghost" onClick={shareTextOnly}>Copiar texto</button>
+      </div>
+    </div>
+  );
+}
+
+
+function GoogleLink({ user, flash }) {
+  const [linked, setLinked] = useState(() => load("pisante:google", ""));
+  const [email, setEmail] = useState("");
+  return (
+    <div className="field">
+      <label>Conta Google vinculada</label>
+      {linked ? (
+        <p className="hint">{linked} · <button className="mini" onClick={() => { setLinked(""); save("pisante:google", ""); }}>desvincular</button></p>
+      ) : (
+        <>
+          <input type="email" placeholder="seu@gmail.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <button className="btn ghost" onClick={() => {
+            const e = email.trim().toLowerCase();
+            if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return flash("E-mail inválido");
+            setLinked(e); save("pisante:google", e); flash("Google vinculado: " + e);
+          }}>Vincular minha conta Google</button>
+          <p className="hint">Vincula o e-mail à coleção neste navegador. Nenhuma senha do Google é pedida.</p>
+        </>
+      )}
     </div>
   );
 }
