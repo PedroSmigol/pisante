@@ -117,6 +117,22 @@ function looksLikeCode(q) {
 }
 const codeKey = (s) => norm(s).replace(/[^a-z0-9]/g, "");
 
+// Imagens: secure-images.nike.com (5,4 mil itens do catálogo) fecha a conexão
+// (anti-bot) — tratar como sem foto e preencher de outra fonte pelo SKU.
+// As demais vão pelo proxy /api/image (allowlist) pra não depender de hotlink.
+const BROKEN_IMAGE_HOSTS = new Set(["secure-images.nike.com", "images.nike.com"]);
+function usableImage(url) {
+  if (!url || typeof url !== "string") return null;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" || BROKEN_IMAGE_HOSTS.has(u.hostname)) return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+const proxiedImage = (url) => (url ? `/api/image?url=${encodeURIComponent(url)}` : null);
+
 async function fetchJson(url, ms = 7000, revalidate = 300) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), ms);
@@ -230,7 +246,7 @@ function searchCatalog(q, variants, isCode) {
       _cat: score,
     });
   }
-  return hits.sort((a, b) => b._cat - a._cat || (a.image ? 0 : 1) - (b.image ? 0 : 1)).slice(0, 30);
+  return hits.sort((a, b) => (b._cat + (usableImage(b.image) ? 25 : 0)) - (a._cat + (usableImage(a.image) ? 25 : 0))).slice(0, 30);
 }
 
 // --- Packet (GOAT/StockX em cache) -----------------------------------------
@@ -364,11 +380,23 @@ export async function GET(request) {
     if (isCode && norm(r.name).includes(norm(q))) s += 10;
     if (r._cat) s += Math.min(r._cat, 30) / 3 - (isCode ? 0 : 9); // loja c/ preço BRL rankeia acima do catálogo
     if (r._packet) s += 6; // foto padronizada + preço de revenda GOAT/StockX
+    s += usableImage(r.image) ? 10 : -14; // card com foto primeiro; sem foto não domina a busca
     return s;
   };
   results = results
     .map((r) => ({ ...r, exact: isCode && !!r.sku && codeKey(r.sku) === codeKey(q), _s: score(r), _match: terms.some((t) => norm(`${r.name} ${r.brand}`).includes(t) || norm(`${r.name} ${r.brand}`).includes(SYNONYMS[t] || "\0")) || variantTerms.some((t) => norm(`${r.name} ${r.brand}`).includes(t)) }))
     .filter((r) => r.name && isFootwear(r) && (isCode || r._match || terms.length === 0));
+
+  // Limpa imagem quebrada e preenche foto faltante de outra fonte com mesmo SKU.
+  const imageBySku = new Map();
+  for (const r of results) {
+    r.image = usableImage(r.image);
+    const k = r.sku ? codeKey(r.sku) : "";
+    if (k && r.image && !imageBySku.has(k)) imageBySku.set(k, r.image);
+  }
+  for (const r of results) {
+    if (!r.image && r.sku) r.image = imageBySku.get(codeKey(r.sku)) || null;
+  }
 
   // Dedup por nome normalizado, mantendo o menor preço (e o selo de código exato).
   const byName = new Map();
@@ -385,7 +413,7 @@ export async function GET(request) {
   results = [...byName.values()]
     .sort((a, b) => b._s - a._s || (a.price ?? Infinity) - (b.price ?? Infinity))
     .slice(0, 40)
-    .map(({ _s, _match, _cat, _packet, ...r }) => r);
+    .map(({ _s, _match, _cat, _packet, ...r }) => ({ ...r, image: proxiedImage(r.image) }));
 
   return Response.json({ results, query: q, sources: [...stores.map((s) => s.name), ...(useIntl ? INTL_STORES.map((s) => s.name) : []), "Catálogo PISANTE", ...(usePacket ? ["GOAT (via Packet)", "StockX (via Packet)"] : [])] });
 }
