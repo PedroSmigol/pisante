@@ -201,3 +201,37 @@ h2.section { font-size: 26px; margin: 26px 0 4px; }
 }
 footer.app { text-align: center; color: var(--muted); font-size: 13px; padding: 30px 16px 40px; }
 footer.app b { color: var(--text); }
+
+/* ---------- fidelidade ao original: Anton, ADs, animações ---------- */
+body { font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.logo, .brand, .ad b, .share-wordmark { font-family: Anton, Impact, sans-serif; font-weight: 400; }
+.logo { letter-spacing: 0.015em; }
+.brand { font-size: 27px; }
+.ad { justify-content: space-between; }
+.ad .ad-year { font-family: Anton, Impact, sans-serif; font-size: clamp(22px,4vw,44px); opacity:.28; line-height:1; }
+.ad .ad-stripes { height: 8px; border-radius: 99px; background: repeating-linear-gradient(90deg, rgba(255,255,255,.85) 0 26px, transparent 26px 34px); opacity:.5; }
+.ad b { font-size: clamp(18px, 3vw, 34px); }
+.hero-btn { font-family: Anton, Impact, sans-serif; font-weight: 400; letter-spacing:.03em; font-size: 22px; text-transform: uppercase; }
+h2.section { font-family: Anton, Impact, sans-serif; font-weight:400; letter-spacing:.02em; text-transform: uppercase; font-size: 30px; }
+.card .ph { position: relative; background: linear-gradient(100deg, var(--surface2) 40%, var(--border) 50%, var(--surface2) 60%); background-size: 200% 100%; animation: shimmer 1.6s linear infinite; }
+.card .ph img { opacity: 0; transition: opacity .45s ease, transform .35s ease; }
+.card .ph img.loaded { opacity: 1; }
+@media (hover:hover) { .card:hover .ph img { transform: scale(1.06); } }
+.sku-chip { display:inline-block; border:1px solid var(--border); background:var(--surface2); border-radius:999px; padding:2px 8px; font-size:11px; font-weight:800; letter-spacing:.04em; }
+.exact-badge { display:inline-block; background:var(--accent); color:#fff; border-radius:999px; padding:2px 9px; font-size:11px; font-weight:900; letter-spacing:.05em; text-transform:uppercase; }
+.price-usd { color: var(--muted); font-size: 13px; font-weight: 700; margin-left: 8px; }
+.sheet { animation: sheetup .32s cubic-bezier(.22,1,.36,1) both; }
+@keyframes sheetup { from { opacity:.4; transform: translateY(46px); } to { opacity:1; transform:none; } }
+@media (min-width:640px){ .sheet{ animation: pop .25s ease both; } }
+.grid .card { animation: rise .5s cubic-bezier(.22,1,.36,1) both; }
+.share-preview { background: var(--surface2); border:1px solid var(--border); border-radius:16px; padding:16px; margin-top:14px; max-height:300px; overflow:auto; }
+.share-preview img.thumb { width:54px; height:54px; object-fit:contain; background:#fff; border-radius:10px; }
+.share-row { display:flex; gap:10px; align-items:center; padding:6px 0; border-bottom:1px solid var(--border); font-size:14px; }
+.share-row:last-child{border-bottom:0}
+.toggle-row { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:16px; font-weight:700; }
+.switch { width:52px; height:30px; border-radius:999px; border:1px solid var(--border); background:var(--surface2); position:relative; transition:background .2s; flex:none; }
+.switch i { position:absolute; top:3px; left:3px; width:22px; height:22px; border-radius:50%; background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.25); transition:left .2s; }
+.switch.on { background:var(--accent); border-color:var(--accent); }
+.switch.on i { left:25px; }
+.dots::after { content:""; animation:dots 1.2s steps(4) infinite; }
+@keyframes dots { 0%{content:""} 25%{content:"."} 50%{content:".."} 75%{content:"..."} }
