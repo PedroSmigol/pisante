@@ -364,7 +364,7 @@ export default function Page() {
                 Código de estilo (SKU)
               </button>
               <span className="hint">
-                {searching ? <span className="dots">Buscando</span> : "Lojas BR + marcas brasileiras · busca em português ou por código"}
+                {searching ? <span className="dots">Buscando</span> : "Lojas BR + internacionais + catálogo de 21 mil modelos · português ou código"}
               </span>
             </div>
 
@@ -563,6 +563,9 @@ export default function Page() {
 
       <footer className="app">
         <b>PISANTE.</b> Seu closet, sua história
+        <div className="hint" style={{ marginTop: 4 }}>
+          Catálogo: datasets abertos CC0/CC BY (sneakerspulse) · preços US$ são referência
+        </div>
       </footer>
 
       {sheet?.type === "add" && (
