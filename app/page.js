@@ -50,6 +50,36 @@ function save(key, value) {
   } catch {}
 }
 
+
+// Foto do produto com fallback: se a imagem falhar (CDN bloqueando, 404),
+// mostra placeholder com a marca em vez de card em branco/shimmer eterno.
+function ProductImage({ src, name, brand }) {
+  const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => { setFailed(false); setLoaded(false); }, [src]);
+  const displaySrc = src && /^https:\/\//.test(src) ? `/api/image?url=${encodeURIComponent(src)}` : src;
+  if (!src || failed) {
+    return (
+      <span className="noimg" aria-label={name}>
+        <span className="noimg-icon">👟</span>
+        {brand && <span className="noimg-brand">{brand}</span>}
+      </span>
+    );
+  }
+  return (
+    <img
+      src={displaySrc}
+      alt={name}
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      className={loaded ? "loaded" : ""}
+      ref={(el) => { if (el && el.complete && el.naturalWidth > 0) setLoaded(true); }}
+      onLoad={() => setLoaded(true)}
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
 export default function Page() {
   const [screen, setScreen] = useState("home"); // home | busca | closet
   const [theme, setTheme] = useState("sistema");
@@ -379,7 +409,7 @@ export default function Page() {
               {results.map((r, idx) => (
                 <article className="card" key={r.id} style={{ animationDelay: `${Math.min(idx, 10) * 40}ms` }}>
                   <div className="ph">
-                    {r.image ? <img src={r.image} alt={r.name} loading="lazy" onLoad={(e)=>e.currentTarget.classList.add("loaded")} /> : <span className="noimg">👟</span>}
+                    <ProductImage src={r.image} name={r.name} brand={r.brand} />
                   </div>
                   <div className="body">
                     <div className="name">{r.name}</div>
@@ -521,7 +551,7 @@ export default function Page() {
                 {visible.map((i, idx) => (
                   <article className="card" key={i.id} style={{ animationDelay: `${Math.min(idx, 10) * 40}ms` }}>
                     <div className="ph">
-                      {i.image ? <img src={i.image} alt={i.name} loading="lazy" onLoad={(e)=>e.currentTarget.classList.add("loaded")} /> : <span className="noimg">👟</span>}
+                      <ProductImage src={i.image} name={i.name} brand={i.brand} />
                     </div>
                     <div className="body">
                       <div className="name">{i.name}</div>
@@ -1003,7 +1033,7 @@ function ShareSheet({ title, items, allItems, onClose, flash }) {
       ctx.fillStyle = "#221f1c"; ctx.beginPath(); ctx.roundRect(50, y, W - 100, rowH - 18, 24); ctx.fill();
       if (i.image) {
         try {
-          const img = await new Promise((res, rej) => { const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => res(im); im.onerror = rej; im.src = i.image; });
+          const img = await new Promise((res, rej) => { const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => res(im); im.onerror = rej; im.src = /^https:\/\//.test(i.image) ? `/api/image?url=${encodeURIComponent(i.image)}` : i.image; });
           ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.roundRect(70, y + 16, 120, 100, 16); ctx.fill();
           ctx.drawImage(img, 74, y + 20, 112, 92);
         } catch {}
@@ -1067,7 +1097,7 @@ function ShareSheet({ title, items, allItems, onClose, flash }) {
           {chosen.length === 0 && <div className="hint">Nada aqui ainda.</div>}
           {chosen.map((i) => (
             <div className="share-row" key={i.id}>
-              {i.image ? <img className="thumb" src={i.image} alt="" /> : <span style={{ fontSize: 30 }}>👟</span>}
+              {i.image ? <img className="thumb" src={i.image} alt="" referrerPolicy="no-referrer" onError={(e)=>{e.currentTarget.style.display="none";}} /> : <span style={{ fontSize: 30 }}>👟</span>}
               <span style={{ flex: 1 }}>{i.name}{i.size ? ` · BR ${i.size}` : ""}</span>
               {showPrices && i.price != null && <b>{brl(i.price)}</b>}
             </div>
