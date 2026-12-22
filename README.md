@@ -98,3 +98,23 @@ Nada disso é necessário para publicar e usar agora.
   código de barras (BarcodeDetector) + digitação, sem extração por foto/IA;
   login/coleção em localStorage (sem sincronização entre aparelhos) até
   conectar banco (ver seção de banco acima).
+
+## Catálogo ampliado (22/12/2026)
+
+- **Catálogo local embutido** (`app/lib/catalog.json`, 21.161 SKUs, ~2,1 MB):
+  datasets abertos CC0 (Nike/adidas Global Catalogue 2026, cotatenis,
+  rimadas89 Nike/Puma, kaushiksuresh147 adidas-vs-nike) + sneakerspulse
+  (preços medianos de revenda GOAT/StockX, CC BY 4.0 — atribuição no rodapé).
+  Busca local por nome/marca/style code mesclada às lojas, selo
+  "Catálogo PISANTE", preço US$ de referência quando existe. É snapshot
+  estático (2022–2026 conforme a fonte), não preço ao vivo.
+- **Lojas BR novas (VTEX)**: Skechers, Under Armour, The North Face,
+  Columbia, Redley, Crocs.
+- **Lojas internacionais (Shopify, USD)**: Kith, Undefeated, Sneaker
+  Politics, Extra Butter, Concepts, Shoe Palace, A Ma Maniére, Union LA —
+  só para marcas/modelos globais ou código, em lotes com cache de 1h
+  (rajada na Shopify pode gerar 403; degrada graciosamente).
+- Pesquisa de APIs estilo GOAT (22/12/2026): GOAT/StockX/Nike/adidas/Puma BR
+  bloqueiam (403, sem API pública); KicksDB/sneakersapi.dev fecharam cadastro
+  novo — sucessor é o **Packet (pckt.sh)**, free 500 créditos/mês com cadastro
+  grátis, Developer US$ 39/mês. Sem chave, o teto é o catálogo aberto acima.
